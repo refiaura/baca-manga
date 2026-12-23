@@ -38,6 +38,7 @@ import {
   STATUS_LABELS_ID,
 } from "@/lib/format";
 import { ErrorState, NoticeBanner } from "@/components/ui/StatusFeedback";
+import { useAuth } from "@/components/providers/AuthProvider";
 
 const CHAPTER_PAGE_SIZE = 100;
 
@@ -56,6 +57,7 @@ async function fetchJson<T>(url: string): Promise<T> {
 
 export function MangaDetailClient({ mangaId }: { mangaId: string }) {
   const preferredLang = usePreferencesStore((s) => s.preferredLang);
+  const { user, signInWithGoogle } = useAuth();
   const [chapterLang, setChapterLang] = useState<PreferredLang>(preferredLang);
   const [order, setOrder] = useState<"desc" | "asc">("desc");
   const [chapterPage, setChapterPage] = useState(0);
@@ -66,11 +68,12 @@ export function MangaDetailClient({ mangaId }: { mangaId: string }) {
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
+    if (!user) return;
     let active = true;
     Promise.all([
-      isBookmarked(mangaId),
-      getMangaHistory(mangaId),
-      getReadChapterIds(mangaId),
+      isBookmarked(mangaId, user.uid),
+      getMangaHistory(mangaId, user.uid),
+      getReadChapterIds(mangaId, user.uid),
     ])
       .then(([bm, hist, read]) => {
         if (!active) return;
@@ -82,7 +85,11 @@ export function MangaDetailClient({ mangaId }: { mangaId: string }) {
     return () => {
       active = false;
     };
-  }, [mangaId]);
+  }, [mangaId, user]);
+
+  const effectiveBookmarked = user ? bookmarked : false;
+  const effectiveHistoryItem = user ? historyItem : null;
+  const effectiveReadIds = user ? readIds : new Set<string>();
 
   const detailQuery = useQuery<ApiEnvelope<MangaDetail>>({
     queryKey: ["manga-detail", mangaId],
@@ -107,12 +114,17 @@ export function MangaDetailClient({ mangaId }: { mangaId: string }) {
   async function handleBookmark() {
     const manga = detailQuery.data?.data;
     if (!manga) return;
-    const saved = await toggleBookmark({
-      mangaId: manga.id,
-      title: manga.title,
-      coverUrl: manga.coverUrl,
-      status: manga.status,
-    });
+    const activeUser = user ?? (await signInWithGoogle());
+    if (!activeUser) return;
+    const saved = await toggleBookmark(
+      {
+        mangaId: manga.id,
+        title: manga.title,
+        coverUrl: manga.coverUrl,
+        status: manga.status,
+      },
+      activeUser.uid
+    );
     setBookmarked(saved);
   }
 
@@ -285,15 +297,15 @@ export function MangaDetailClient({ mangaId }: { mangaId: string }) {
 
             {/* Action Buttons */}
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              {historyItem ? (
+              {effectiveHistoryItem ? (
                 <Link
-                  href={`/read/${encodeURIComponent(historyItem.lastChapterId)}?page=${historyItem.lastPageIndex}`}
+                  href={`/read/${encodeURIComponent(effectiveHistoryItem.lastChapterId)}?page=${effectiveHistoryItem.lastPageIndex}`}
                   id="btn-continue-reading"
                   className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-[#f3f1eb] transition-colors cursor-pointer"
                   style={{ backgroundColor: "var(--accent)" }}
                 >
                   <BookOpen className="h-4 w-4" />
-                  Lanjut Ch. {historyItem.lastChapterNumber || "?"}
+                  Lanjut Ch. {effectiveHistoryItem.lastChapterNumber || "?"}
                 </Link>
               ) : firstReadableChapter ? (
                 firstReadableChapter.externalUrl ? (
@@ -326,15 +338,15 @@ export function MangaDetailClient({ mangaId }: { mangaId: string }) {
                 onClick={handleBookmark}
                 className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-[var(--surface-2)] cursor-pointer"
                 style={{
-                  borderColor: bookmarked ? "var(--accent)" : "var(--border-strong)",
-                  color: bookmarked ? "var(--accent)" : "var(--text)",
+                  borderColor: effectiveBookmarked ? "var(--accent)" : "var(--border-strong)",
+                  color: effectiveBookmarked ? "var(--accent)" : "var(--text)",
                 }}
               >
                 <Bookmark
                   className="h-4 w-4"
-                  fill={bookmarked ? "currentColor" : "none"}
+                  fill={effectiveBookmarked ? "currentColor" : "none"}
                 />
-                {bookmarked ? "Tersimpan di Library" : "Simpan Bookmark"}
+                {effectiveBookmarked ? "Tersimpan di Library" : "Simpan Bookmark"}
               </button>
 
               {manga.enrichment?.externalUrl && (
@@ -514,7 +526,7 @@ export function MangaDetailClient({ mangaId }: { mangaId: string }) {
               }}
             >
               {chapters.map((ch) => {
-                const isRead = readIds.has(ch.id);
+                const isRead = effectiveReadIds.has(ch.id);
                 const groupLabel =
                   ch.scanlationGroups.map((g) => g.name).join(", ") ||
                   "Tanpa Grup";

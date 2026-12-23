@@ -1,0 +1,148 @@
+{
+  "entities": {
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "A manga title saved to a user's personal library.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the bookmark owner.",
+          "maxLength": 128
+        },
+        "mangaId": {
+          "type": "string",
+          "description": "External manga identifier.",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the manga.",
+          "maxLength": 300
+        },
+        "coverUrl": {
+          "type": "string",
+          "description": "Relative proxy path or placeholder URL for the manga cover.",
+          "maxLength": 2048
+        },
+        "status": {
+          "type": "string",
+          "description": "Publication status label.",
+          "maxLength": 40
+        },
+        "addedAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when bookmarked."
+        }
+      },
+      "required": ["ownerId", "mangaId", "title", "coverUrl", "status", "addedAt"]
+    },
+    "ReadingHistory": {
+      "title": "ReadingHistory",
+      "description": "Last read chapter and page progress for a manga title owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the reader.",
+          "maxLength": 128
+        },
+        "mangaId": {
+          "type": "string",
+          "description": "External manga identifier.",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the manga.",
+          "maxLength": 300
+        },
+        "coverUrl": {
+          "type": "string",
+          "description": "Relative proxy path or placeholder URL for the manga cover.",
+          "maxLength": 2048
+        },
+        "lastChapterId": {
+          "type": "string",
+          "description": "Identifier of the last chapter opened.",
+          "maxLength": 128
+        },
+        "lastChapterNumber": {
+          "type": "string",
+          "description": "Chapter number or label.",
+          "maxLength": 40
+        },
+        "lastPageIndex": {
+          "type": "number",
+          "description": "Zero-based index of the last page viewed."
+        },
+        "totalPages": {
+          "type": "number",
+          "description": "Total pages in the chapter."
+        },
+        "language": {
+          "type": "string",
+          "description": "ISO 639-1 translation language code.",
+          "maxLength": 16
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when progress was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "mangaId",
+        "title",
+        "coverUrl",
+        "lastChapterId",
+        "lastChapterNumber",
+        "lastPageIndex",
+        "totalPages",
+        "language",
+        "updatedAt"
+      ]
+    },
+    "ChapterReadMark": {
+      "title": "ChapterReadMark",
+      "description": "Marker recording that a user has read a specific chapter.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the reader.",
+          "maxLength": 128
+        },
+        "chapterId": {
+          "type": "string",
+          "description": "External chapter identifier.",
+          "maxLength": 128
+        },
+        "mangaId": {
+          "type": "string",
+          "description": "External manga identifier.",
+          "maxLength": 128
+        },
+        "readAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when marked read."
+        }
+      },
+      "required": ["ownerId", "chapterId", "mangaId", "readAt"]
+    }
+  },
+  "firestore": {
+    "/bookmarks/{bookmarkDocId}": {
+      "schema": "Bookmark",
+      "description": "Owner-scoped manga bookmarks keyed by {ownerId}_{mangaId}."
+    },
+    "/readingHistory/{historyDocId}": {
+      "schema": "ReadingHistory",
+      "description": "Owner-scoped manga reading progress keyed by {ownerId}_{mangaId}."
+    },
+    "/chapterReadMarks/{markDocId}": {
+      "schema": "ChapterReadMark",
+      "description": "Owner-scoped read chapter markers keyed by {ownerId}_{chapterId}."
+    }
+  }
+}

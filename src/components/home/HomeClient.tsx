@@ -20,6 +20,8 @@ import { MangaCard, MangaCardSkeleton } from "@/components/manga/MangaCard";
 import { ErrorState, NoticeBanner } from "@/components/ui/StatusFeedback";
 import { formatRelativeTimeId } from "@/lib/format";
 
+import { useAuth } from "@/components/providers/AuthProvider";
+
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
   const body = await res.json();
@@ -36,13 +38,15 @@ async function fetchJson<T>(url: string): Promise<T> {
 export function HomeClient() {
   const preferredLang = usePreferencesStore((s) => s.preferredLang);
   const setPreferredLang = usePreferencesStore((s) => s.setPreferredLang);
+  const { user, signInWithGoogle } = useAuth();
 
   const [history, setHistory] = useState<ReadingHistoryRecord[]>([]);
   const [bookmarkIds, setBookmarkIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
+    if (!user) return;
     let active = true;
-    Promise.all([getAllHistory(), getAllBookmarks()])
+    Promise.all([getAllHistory(user.uid), getAllBookmarks(user.uid)])
       .then(([hist, bms]) => {
         if (!active) return;
         setHistory(hist.slice(0, 6));
@@ -52,7 +56,10 @@ export function HomeClient() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [user]);
+
+  const visibleHistory = user ? history : [];
+  const visibleBookmarkIds = user ? bookmarkIds : new Set<string>();
 
   const latestQuery = useQuery<ApiEnvelope<MangaSummary[]>>({
     queryKey: ["manga-latest", preferredLang],
@@ -67,12 +74,17 @@ export function HomeClient() {
   });
 
   async function handleToggleBookmark(manga: MangaSummary) {
-    const saved = await toggleBookmark({
-      mangaId: manga.id,
-      title: manga.title,
-      coverUrl: manga.coverUrl,
-      status: manga.status,
-    });
+    const activeUser = user ?? (await signInWithGoogle());
+    if (!activeUser) return;
+    const saved = await toggleBookmark(
+      {
+        mangaId: manga.id,
+        title: manga.title,
+        coverUrl: manga.coverUrl,
+        status: manga.status,
+      },
+      activeUser.uid
+    );
     setBookmarkIds((prev) => {
       const next = new Set(prev);
       if (saved) next.add(manga.id);
@@ -107,8 +119,8 @@ export function HomeClient() {
             </h1>
             <p className="text-sm sm:text-base leading-relaxed" style={{ color: "var(--text-muted)" }}>
               Dilengkapi mode <strong>Data Saver</strong>, pembaca gulir vertikal
-              &amp; halaman RTL/LTR, serta penyimpanan bookmark &amp; riwayat otomatis
-              langsung di perangkatmu.
+              &amp; halaman RTL/LTR, serta sinkronisasi bookmark &amp; riwayat baca
+              lintas perangkat.
             </p>
           </div>
 
@@ -159,8 +171,8 @@ export function HomeClient() {
         />
       )}
 
-      {/* Continue Reading Strip (from IndexedDB) */}
-      {history.length > 0 && (
+      {/* Continue Reading Strip */}
+      {visibleHistory.length > 0 && (
         <section aria-labelledby="heading-continue-reading" className="space-y-4">
           <div className="flex items-center justify-between">
             <h2
@@ -181,7 +193,7 @@ export function HomeClient() {
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {history.map((item) => {
+            {visibleHistory.map((item) => {
               const pct =
                 item.totalPages > 0
                   ? Math.min(
@@ -272,7 +284,7 @@ export function HomeClient() {
               <MangaCard
                 key={manga.id}
                 manga={manga}
-                bookmarked={bookmarkIds.has(manga.id)}
+                bookmarked={visibleBookmarkIds.has(manga.id)}
                 onToggleBookmark={handleToggleBookmark}
               />
             ))}
@@ -323,7 +335,7 @@ export function HomeClient() {
               <MangaCard
                 key={manga.id}
                 manga={manga}
-                bookmarked={bookmarkIds.has(manga.id)}
+                bookmarked={visibleBookmarkIds.has(manga.id)}
                 onToggleBookmark={handleToggleBookmark}
               />
             ))}

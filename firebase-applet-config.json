@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyCuHR0D1LQy85ED56Gyl1Y0o1XiLOOOWkw",
+  "appId": "1:863044901428:web:b89d28968fd724ff820861",
+  "authDomain": "drummer-ltpdm.firebaseapp.com",
+  "messagingSenderId": "863044901428",
+  "projectId": "secure-drummer-ltpdm",
+  "projectNumber": "863044901428",
+  "storageBucket": "secure-drummer-ltpdm.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "baca-manga-db"
+}

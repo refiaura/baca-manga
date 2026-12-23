@@ -23,6 +23,7 @@ import {
   usePreferencesStore,
 } from "@/lib/storage/preferences";
 import { ErrorState } from "@/components/ui/StatusFeedback";
+import { useAuth } from "@/components/providers/AuthProvider";
 
 async function fetchChapterPages(
   chapterId: string,
@@ -49,6 +50,7 @@ export function MangaReaderClient({ chapterId }: { chapterId: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
 
   const readingMode = usePreferencesStore((s) => s.readingMode);
   const setReadingMode = usePreferencesStore((s) => s.setReadingMode);
@@ -141,23 +143,26 @@ export function MangaReaderClient({ chapterId }: { chapterId: string }) {
     }
   }, [activePage, data?.pages]);
 
-  // Auto-save reading progress into IndexedDB (SRS FR-06.2)
+  // Auto-save reading progress to Firestore for signed-in users
   useEffect(() => {
-    if (!data?.chapterMeta?.mangaId) return;
+    if (!user || !data?.chapterMeta?.mangaId) return;
     const timer = setTimeout(() => {
-      saveReadingProgress({
-        mangaId: data.chapterMeta.mangaId,
-        title: data.mangaTitle,
-        coverUrl: data.mangaCoverUrl,
-        lastChapterId: data.chapterId,
-        lastChapterNumber: data.chapterMeta.chapter || "Oneshot",
-        lastPageIndex: activePage,
-        totalPages: data.pages.length,
-        language: data.chapterMeta.language,
-      }).catch(() => {});
-    }, 350);
+      saveReadingProgress(
+        {
+          mangaId: data.chapterMeta.mangaId,
+          title: data.mangaTitle,
+          coverUrl: data.mangaCoverUrl,
+          lastChapterId: data.chapterId,
+          lastChapterNumber: data.chapterMeta.chapter || "Oneshot",
+          lastPageIndex: activePage,
+          totalPages: data.pages.length,
+          language: data.chapterMeta.language,
+        },
+        user.uid
+      ).catch(() => {});
+    }, 450);
     return () => clearTimeout(timer);
-  }, [data, activePage]);
+  }, [user, data, activePage]);
 
   // Auto-refresh MangaDex@Home URLs when image expires (SRS FR-04.6)
   const triggerAtHomeRefresh = useCallback(async () => {

@@ -1,0 +1,161 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection bookmarks (ID: {ownerId}_{sanitizedMangaId}) -> fields: ownerId: string (required, immutable, 1..128), mangaId: string (required, immutable, 1..128), title: string (required, <= 300), coverUrl: string (required, <= 2048), status: string (required, <= 40), addedAt: int (required, 0..8640000000000000)
+// - Collection readingHistory (ID: {ownerId}_{sanitizedMangaId}) -> fields: ownerId: string (required, immutable, 1..128), mangaId: string (required, immutable, 1..128), title: string (required, <= 300), coverUrl: string (required, <= 2048), lastChapterId: string (required, 1..128), lastChapterNumber: string (required, <= 40), lastPageIndex: int (required, 0..10000), totalPages: int (required, 0..10000), language: string (required, <= 16), updatedAt: int (required, 0..8640000000000000)
+// - Collection chapterReadMarks (ID: {ownerId}_{sanitizedChapterId}) -> fields: ownerId: string (required, immutable, 1..128), chapterId: string (required, immutable, 1..128), mangaId: string (required, immutable, 1..128), readAt: int (required, 0..8640000000000000)
+//
+// Access Matrix:
+// - Collection bookmarks -> get: owner (existing doc ownerId == uid, or non-existent doc with uid_ prefix); list: owner (resource.data.ownerId == uid); create: owner (valid schema + ownerId == uid + matching scoped docId); update: owner (immutable: ownerId, mangaId + valid schema); delete: owner
+// - Collection readingHistory -> get: owner (existing doc ownerId == uid, or non-existent doc with uid_ prefix); list: owner (resource.data.ownerId == uid); create: owner (valid schema + ownerId == uid + matching scoped docId); update: owner (immutable: ownerId, mangaId + valid schema); delete: owner
+// - Collection chapterReadMarks -> get: owner (existing doc ownerId == uid, or non-existent doc with uid_ prefix); list: owner (resource.data.ownerId == uid); create: owner (valid schema + ownerId == uid + matching scoped docId); update: owner (immutable: ownerId, chapterId, mangaId + valid schema); delete: owner
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated()
+        && resource != null
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    function isOwnedDocId(docId) {
+      return isAuthenticated()
+        && docId.size() > request.auth.uid.size() + 1
+        && docId.size() <= 260
+        && docId[0 : request.auth.uid.size() + 1] == request.auth.uid + '_';
+    }
+
+    function isCreatingOwnDoc() {
+      return isAuthenticated()
+        && 'ownerId' in request.resource.data
+        && request.resource.data.ownerId == request.auth.uid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidEpochMs(val) {
+      return val is int && val >= 0 && val <= 8640000000000000;
+    }
+
+    function isValidBookmark(data) {
+      return data.keys().hasAll(['ownerId', 'mangaId', 'title', 'coverUrl', 'status', 'addedAt'])
+        && data.keys().hasOnly(['ownerId', 'mangaId', 'title', 'coverUrl', 'status', 'addedAt'])
+        && isValidNonEmptyString(data.ownerId, 128)
+        && isValidNonEmptyString(data.mangaId, 128)
+        && isValidString(data.title, 300)
+        && isValidString(data.coverUrl, 2048)
+        && isValidString(data.status, 40)
+        && isValidEpochMs(data.addedAt);
+    }
+
+    function isValidReadingHistory(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'mangaId',
+          'title',
+          'coverUrl',
+          'lastChapterId',
+          'lastChapterNumber',
+          'lastPageIndex',
+          'totalPages',
+          'language',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'mangaId',
+          'title',
+          'coverUrl',
+          'lastChapterId',
+          'lastChapterNumber',
+          'lastPageIndex',
+          'totalPages',
+          'language',
+          'updatedAt'
+        ])
+        && isValidNonEmptyString(data.ownerId, 128)
+        && isValidNonEmptyString(data.mangaId, 128)
+        && isValidString(data.title, 300)
+        && isValidString(data.coverUrl, 2048)
+        && isValidNonEmptyString(data.lastChapterId, 128)
+        && isValidString(data.lastChapterNumber, 40)
+        && data.lastPageIndex is int
+        && data.lastPageIndex >= 0
+        && data.lastPageIndex <= 10000
+        && data.totalPages is int
+        && data.totalPages >= 0
+        && data.totalPages <= 10000
+        && isValidString(data.language, 16)
+        && isValidEpochMs(data.updatedAt);
+    }
+
+    function isValidChapterReadMark(data) {
+      return data.keys().hasAll(['ownerId', 'chapterId', 'mangaId', 'readAt'])
+        && data.keys().hasOnly(['ownerId', 'chapterId', 'mangaId', 'readAt'])
+        && isValidNonEmptyString(data.ownerId, 128)
+        && isValidNonEmptyString(data.chapterId, 128)
+        && isValidNonEmptyString(data.mangaId, 128)
+        && isValidEpochMs(data.readAt);
+    }
+
+    match /bookmarks/{bookmarkDocId} {
+      allow get: if isAuthenticated()
+        && ((resource != null && resource.data.ownerId == request.auth.uid)
+          || (resource == null && isOwnedDocId(bookmarkDocId)));
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isCreatingOwnDoc()
+        && isValidBookmark(request.resource.data)
+        && bookmarkDocId == request.auth.uid + '_' + request.resource.data.mangaId.replace('[^a-zA-Z0-9_-]', '_');
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'mangaId'])
+        && isValidBookmark(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /readingHistory/{historyDocId} {
+      allow get: if isAuthenticated()
+        && ((resource != null && resource.data.ownerId == request.auth.uid)
+          || (resource == null && isOwnedDocId(historyDocId)));
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isCreatingOwnDoc()
+        && isValidReadingHistory(request.resource.data)
+        && historyDocId == request.auth.uid + '_' + request.resource.data.mangaId.replace('[^a-zA-Z0-9_-]', '_');
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'mangaId'])
+        && isValidReadingHistory(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /chapterReadMarks/{markDocId} {
+      allow get: if isAuthenticated()
+        && ((resource != null && resource.data.ownerId == request.auth.uid)
+          || (resource == null && isOwnedDocId(markDocId)));
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isCreatingOwnDoc()
+        && isValidChapterReadMark(request.resource.data)
+        && markDocId == request.auth.uid + '_' + request.resource.data.chapterId.replace('[^a-zA-Z0-9_-]', '_');
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'chapterId', 'mangaId'])
+        && isValidChapterReadMark(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

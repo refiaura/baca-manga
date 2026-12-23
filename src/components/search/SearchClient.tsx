@@ -26,6 +26,7 @@ import {
 } from "@/lib/storage/preferences";
 import { MangaCard, MangaCardSkeleton } from "@/components/manga/MangaCard";
 import { ErrorState, NoticeBanner } from "@/components/ui/StatusFeedback";
+import { useAuth } from "@/components/providers/AuthProvider";
 
 const PAGE_SIZE = 24;
 
@@ -76,6 +77,7 @@ function SearchInner({
   initialTags: string[];
 }) {
   const preferredLang = usePreferencesStore((s) => s.preferredLang);
+  const { user, signInWithGoogle } = useAuth();
 
   const [inputQuery, setInputQuery] = useState(initialQ);
   const [debouncedQuery, setDebouncedQuery] = useState(initialQ);
@@ -103,10 +105,19 @@ function SearchInner({
   }, [inputQuery]);
 
   useEffect(() => {
-    getAllBookmarks()
-      .then((bms) => setBookmarkIds(new Set(bms.map((b) => b.mangaId))))
+    if (!user) return;
+    let active = true;
+    getAllBookmarks(user.uid)
+      .then((bms) => {
+        if (active) setBookmarkIds(new Set(bms.map((b) => b.mangaId)));
+      })
       .catch(() => {});
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const visibleBookmarkIds = user ? bookmarkIds : new Set<string>();
 
   const tagsQuery = useQuery<ApiEnvelope<MangaTag[]>>({
     queryKey: ["mangadex-tags"],
@@ -149,12 +160,17 @@ function SearchInner({
   }
 
   async function handleToggleBookmark(manga: MangaSummary) {
-    const saved = await toggleBookmark({
-      mangaId: manga.id,
-      title: manga.title,
-      coverUrl: manga.coverUrl,
-      status: manga.status,
-    });
+    const activeUser = user ?? (await signInWithGoogle());
+    if (!activeUser) return;
+    const saved = await toggleBookmark(
+      {
+        mangaId: manga.id,
+        title: manga.title,
+        coverUrl: manga.coverUrl,
+        status: manga.status,
+      },
+      activeUser.uid
+    );
     setBookmarkIds((prev) => {
       const next = new Set(prev);
       if (saved) next.add(manga.id);
@@ -418,7 +434,7 @@ function SearchInner({
               <MangaCard
                 key={manga.id}
                 manga={manga}
-                bookmarked={bookmarkIds.has(manga.id)}
+                bookmarked={visibleBookmarkIds.has(manga.id)}
                 onToggleBookmark={handleToggleBookmark}
               />
             ))}
